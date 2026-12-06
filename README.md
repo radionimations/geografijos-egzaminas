@@ -1,24 +1,28 @@
-# Europos vidaus vandenys
+# Europos išorės vandenys
 
-Žemėlapio testas geografijos egzaminui: 24 Europos upės ir 10 ežerų. Atidaryk `index.html` arba https://radionimations.github.io/geografijos-egzaminas/
+Žemėlapio testas geografijos egzaminui: 11 Europos jūrų, 9 įlankos ir sąsiauriai, 19 salų ir pusiasalių. Atidaryk `index.html` arba https://radionimations.github.io/geografijos-egzaminas/
 
-- **Mokymasis**: visos upės ir ežerai su pavadinimais.
-- **Testas**: upės, ežerai arba viskas kartu. Kai vietos rodomos, renkiesi teisingą iš pažymėtų; tuščiame žemėlapyje žymi iš atminties (upei užtenka pataikyti per 100 km, ežerui per 70 km).
-- Nuorodos tiesiai į režimą: `#mokytis`, `#upes`, `#ezerai`, `#viskas`.
+- **Mokymasis**: visos vietos su pavadinimais.
+- **Testas**: jūros, įlankos ir sąsiauriai, salos ir pusiasaliai arba viskas kartu. Kai vietos rodomos, renkiesi teisingą iš pažymėtų; tuščiame žemėlapyje žymi iš atminties (jūrai ar sąsiauriui užtenka pataikyti per 60 km, salai ar pusiasaliui per 40 km).
+- Nuorodos tiesiai į režimą: `#mokytis`, `#juros`, `#ilankos`, `#salos`, `#viskas`.
 
-Objektai yra tie, kurie egzamino sąraše. Upės: Gloma, Pečiora, Šiaurės Dvina, Volga, Oka, Dauguva, Nemunas, Donas, Dnepras, Dnestras, Dunojus, Tisa, Vysla, Oderis (Odra), Elbė, Reinas, Temzė, Sena, Luara, Garona, Rona, Po, Tiberis, Dueras. Ežerai: Onega, Ladoga, Peipus, Saima, Venernas, Veternas, Ženevos ež., Bodeno ež., Balatonas, Vano ež.
+Objektai yra tie, kurie egzamino sąraše.
+
+- Jūros: Barenco, Baltoji, Baltijos, Norvegų, Šiaurės, Viduržemio, Tirėnų, Adrijos, Jonijos, Egėjo, Juodoji.
+- Įlankos, sąsiauriai: Botnijos įl., Suomių įl., Kategato sąs., Skagerako sąs., La Manšo sąs., Biskajos įl., Gibraltaro sąs., Dardanelų sąs., Bosforo sąs.
+- Salos, pusiasaliai: Kolos, Skandinavijos, Islandija, Farerai, Šetlandas, Jutlandijos, Britanija, Airija, Bretanės, Pirėnų, Korsika, Sardinija, Apeninų, Sicilija, Malta, Balkanų, Pelonopeso, Kreta, Krymo.
 
 ## Iš ko tai padaryta
 
 - `map/europe.jpg` yra Natural Earth `HYP_LR_SR_W_DR` rastras (viešoji nuosavybė), perprojektuotas į Lamberto azimutinę lygiaplotę projekciją su centru 52° š. pl., 22° r. ilg. `map/europe.js` saugo skaičius, kuriais puslapis platumą ir ilgumą paverčia paveikslėlio taškais.
-- `data.js` yra upių linijos ir ežerų kontūrai iš Natural Earth 10m (`rivers_lake_centerlines`, `rivers_europe`, `lakes`), supaprastinti, kad puslapis būtų mažas. Nemuno aukštupis Natural Earth faile pavadintas „Nyoman“, Glomos žemupys ir Elbės žiotys nubraižyti ranka, nes duomenys baigiasi anksčiau nei jūra.
+- `data.js` yra jūrų, įlankų ir sąsiaurių plotai iš Natural Earth 10m `geography_marine_polys`, o salos ir pusiasaliai yra tikra kranto linija iš `land` ir `minor_islands`, apkirpta pagal `geography_regions_polys`. Apeninų pusiasalio Natural Earth neturi, tai jis yra Italija į pietus nuo linijos Genuja–Riminis. Gibraltaro sąsiauris nubraižytas ranka, nes duomenyse yra tik jo skiautės.
 
 Perdaryti:
 
 ```
-pip install pyshp numpy pillow
+pip install pyshp numpy pillow shapely
 python tools/make_features.py <katalogas su išpakuotais Natural Earth shapefile> data.js
 python tools/make_map.py HYP_LR_SR_W_DR.tif map/europe.jpg map/europe.js
 ```
 
-Senoji pasaulio versija (upės, ežerai, kalnai, viršūnės, ugnikalniai) liko git istorijoje, commit `dfb554d`.
+Ankstesnės versijos liko git istorijoje: Europos vidaus vandenys (upės ir ežerai) commit `2322b98`, pasaulio upės, ežerai ir kalnai commit `dfb554d`.

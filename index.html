@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Europos vidaus vandenys</title>
+<title>Europos išorės vandenys</title>
 <style>
   :root{
     --bg:#16181d;
@@ -19,8 +19,9 @@
     --ink:#0b1620;
     --ok:#6aa86f;
     --bad:#cf6056;
-    --river:#6f9fc9;
-    --lake:#57b0a1;
+    --sea:#6f9fc9;
+    --strait:#57b0a1;
+    --land:#d9a24a;
   }
   *{box-sizing:border-box;margin:0;padding:0;}
   body{
@@ -84,8 +85,9 @@
     font-size:.66rem;font-weight:800;text-transform:uppercase;letter-spacing:.11em;
     padding:4px 8px;border:1px solid currentColor;
   }
-  .chip.river{color:var(--river);}
-  .chip.lake{color:var(--lake);}
+  .chip.sea{color:var(--sea);}
+  .chip.strait{color:var(--strait);}
+  .chip.land{color:var(--land);}
   .hud .spacer,.feedback .spacer{flex:1;}
   .stat{font-size:.82rem;color:var(--muted);}
   .stat b{color:var(--text);}
@@ -117,8 +119,9 @@
     padding:8px 13px;font:inherit;font-size:.84rem;font-weight:700;cursor:pointer;color:var(--muted);
   }
   .toggle.on{color:var(--text);border-color:var(--muted);}
-  .toggle.river.on{color:var(--river);border-color:var(--river);}
-  .toggle.lake.on{color:var(--lake);border-color:var(--lake);}
+  .toggle.sea.on{color:var(--sea);border-color:var(--sea);}
+  .toggle.strait.on{color:var(--strait);border-color:var(--strait);}
+  .toggle.land.on{color:var(--land);border-color:var(--land);}
 
   #end{text-align:center;}
   #end h2{margin-bottom:4px;font-size:1.05rem;text-transform:uppercase;letter-spacing:.13em;}
@@ -193,9 +196,10 @@
     </div>
     <div class="menu-grid">
       <button class="btn primary wide" data-act="study"><b id="t_studyB"></b><span id="t_studyS"></span></button>
-      <button class="btn" data-act="rivers"><b id="t_riversB"></b><span id="t_riversS"></span></button>
-      <button class="btn" data-act="lakes"><b id="t_lakesB"></b><span id="t_lakesS"></span></button>
-      <button class="btn wide" data-act="all"><b id="t_allB"></b><span id="t_allS"></span></button>
+      <button class="btn" data-act="seas"><b id="t_seasB"></b><span id="t_seasS"></span></button>
+      <button class="btn" data-act="straits"><b id="t_straitsB"></b><span id="t_straitsS"></span></button>
+      <button class="btn" data-act="lands"><b id="t_landsB"></b><span id="t_landsS"></span></button>
+      <button class="btn" data-act="all"><b id="t_allB"></b><span id="t_allS"></span></button>
     </div>
     <div class="list" id="objList"></div>
   </section>
@@ -207,13 +211,14 @@
       <button class="btn small" id="zoomIn">+</button>
       <button class="btn small" id="zoomOut">−</button>
       <button class="btn small" id="zoomBaltic"></button>
+      <button class="btn small" id="zoomMed"></button>
       <button class="btn small" id="zoomReset"></button>
       <span class="hint" id="panHint"></span>
     </div>
     <div class="map-shell">
-      <svg id="map" viewBox="0 0 2600 2162" preserveAspectRatio="xMidYMid meet">
-        <rect id="mapBg" x="0" y="0" width="2600" height="2162" fill="#a9c4d6"/>
-        <image id="mapImg" x="0" y="0" width="2600" height="2162" preserveAspectRatio="none"/>
+      <svg id="map" viewBox="0 0 2600 2561" preserveAspectRatio="xMidYMid meet">
+        <rect id="mapBg" x="0" y="0" width="2600" height="2561" fill="#a9c4d6"/>
+        <image id="mapImg" x="0" y="0" width="2600" height="2561" preserveAspectRatio="none"/>
         <g id="gridLayer"></g>
         <g id="drawLayer"></g>
       </svg>
@@ -268,84 +273,94 @@ function unproject(px,py){
 }
 const KM=px=>px/MAP.scale;
 
-// ---- Features. RIVERS and LAKES come from data.js as lat/lon lines and
-// rings; here each gets its pixel shape, its label point and its tolerance.
+// ---- Features. SEAS, STRAITS and LANDS come from data.js as polygons of
+// lat/lon rings (outline first, then holes); here each gets its pixel shape.
+const TOL={sea:60,strait:60,land:40};
 function prep(f,kind){
   f.kind=kind;
-  f.closed=(kind==="lake");
-  const src=f.closed?f.rings:f.shapes;
-  f.px=src.map(s=>s.map(p=>project(p[0],p[1])));
-  f.tol=f.closed?70:100;   // km, for the blank map
+  f.closed=true;
+  f.pxPolys=f.polys.map(poly=>poly.map(r=>r.map(p=>project(p[0],p[1]))));
+  f.px=f.pxPolys.flat();
+  f.tol=TOL[kind];
   let mnX=Infinity,mxX=-Infinity,mnY=Infinity,mxY=-Infinity;
   for(const s of f.px) for(const p of s){
     mnX=Math.min(mnX,p[0]);mxX=Math.max(mxX,p[0]);
     mnY=Math.min(mnY,p[1]);mxY=Math.max(mxY,p[1]);
   }
   f.bbox={mnX,mxX,mnY,mxY};
-  let big=f.px[0];
-  for(const s of f.px) if(s.length>big.length) big=s;
+  f.size=(mxX-mnX)*(mxY-mnY);
+  f.small=Math.max(mxX-mnX,mxY-mnY)<34;
+  f.center=[(mnX+mxX)/2,(mnY+mxY)/2];
+  f.label=project(f.label[0],f.label[1]);
   const tweak=LABEL_TWEAK[f.name]||{};
-  if(f.closed){
-    let sx=0,sy=0;
-    for(const p of big){sx+=p[0];sy+=p[1];}
-    f.label=[sx/big.length,sy/big.length];
-  } else {
-    f.label=big[Math.floor((big.length-1)*(tweak.frac!=null?tweak.frac:0.5))];
-  }
   f.nudge=tweak.nudge||[0,0];
 }
-// Where a label would sit on its neighbour: frac moves a river's label along
-// its course (0 source, 1 mouth), nudge shifts it in screen pixels.
 const LABEL_TWEAK={
-  "Vättern":{nudge:[0,34]},
-  "Lake Geneva":{nudge:[0,26]},
-  "Rhône":{frac:0.82},
-  "Tisza":{frac:0.6,nudge:[18,0]},
-  "Balaton":{nudge:[-6,24]},
-  "Vänern":{nudge:[-8,-6]},
-  "Vistula":{frac:0.6},
+  "Bosporus":{nudge:[44,-8]},
+  "Dardanelles":{nudge:[-50,10]},
+  "Strait of Gibraltar":{nudge:[0,34]},
+  "Malta":{nudge:[0,30]},
+  "Faroe Islands":{nudge:[0,-6]},
+  "Shetland":{nudge:[26,0]},
+  "Kattegat":{nudge:[34,-4]},
+  "Skagerrak":{nudge:[-14,-6]},
+  "Jutland":{nudge:[-50,22]},
+  "Scandinavian Peninsula":{nudge:[-60,-60]},
+  "Gulf of Bothnia":{nudge:[10,10]},
+  "Apennine Peninsula":{nudge:[50,44]},
+  "Adriatic Sea":{nudge:[-26,-6]},
+  "Balkan Peninsula":{nudge:[10,-8]},
+  "Peloponnese":{nudge:[-40,8]},
+  "Aegean Sea":{nudge:[16,-24]},
 };
-RIVERS.forEach(f=>prep(f,"river"));
-LAKES.forEach(f=>prep(f,"lake"));
-const ALL_CATS={river:RIVERS,lake:LAKES};
-const STUDY_CATS=[["rivers",RIVERS],["lakes",LAKES]];
-const CHIP={river:"chipRiver",lake:"chipLake"};
+SEAS.forEach(f=>prep(f,"sea"));
+STRAITS.forEach(f=>prep(f,"strait"));
+LANDS.forEach(f=>prep(f,"land"));
+const ALL_CATS={sea:SEAS,strait:STRAITS,land:LANDS};
+const STUDY_CATS=[["seas",SEAS],["straits",STRAITS],["lands",LANDS]];
+const CHIP={sea:"chipSea",strait:"chipStrait",land:"chipLand"};
 const KIND_COLOR={
-  river:{main:"#1f6fe0",dim:"#3d7cc9",label:"#dbe9ff"},
-  lake:{main:"#0ea5a0",dim:"#2e9b96",label:"#c8f5ef"},
+  sea:{main:"#1f6fe0",dim:"#3d7cc9",label:"#dbe9ff"},
+  strait:{main:"#0ea5a0",dim:"#2e9b96",label:"#c8f5ef"},
+  land:{main:"#e0962a",dim:"#c98a3d",label:"#ffe8c2"},
 };
 
 const T = {
-  hTitle:{en:"Europe's Inland Waters", lt:"Europos vidaus vandenys"},
-  hSub:{en:"Click the right place on the map of Europe.",
-        lt:"Spustelėk tinkamą vietą Europos žemėlapyje."},
-  intro:{en:"You'll be given a river or a lake. Click where it is on the map. When locations are shown, every one is marked and you pick the right one. Tip: pinch or scroll to zoom, drag to pan.",
-         lt:"Tau bus parodytas upės ar ežero pavadinimas. Spustelėk, kur jis yra žemėlapyje. Kai vietos rodomos, kiekviena pažymėta, o tu renkiesi teisingą. Patarimas: suspausk arba sukk priartinti, tempk slinkti."},
+  hTitle:{en:"Europe's Outer Waters", lt:"Europos išorės vandenys"},
+  hSub:{en:"Seas, gulfs and straits, islands and peninsulas. Click the right place on the map of Europe.",
+        lt:"Jūros, įlankos ir sąsiauriai, salos ir pusiasaliai. Spustelėk tinkamą vietą Europos žemėlapyje."},
+  intro:{en:"You'll be given a sea, gulf, strait, island or peninsula. Click where it is on the map. When locations are shown, every one is marked and you pick the right one. Tip: pinch or scroll to zoom, drag to pan.",
+         lt:"Tau bus parodyta jūra, įlanka, sąsiauris, sala ar pusiasalis. Spustelėk, kur jis yra žemėlapyje. Kai vietos rodomos, kiekviena pažymėta, o tu renkiesi teisingą. Patarimas: suspausk arba sukk priartinti, tempk slinkti."},
   showLocOn:{en:"Locations shown", lt:"Vietos rodomos"},
   showLocOff:{en:"Blank map", lt:"Tuščias žemėlapis"},
-  showLocHint:{en:"On: every river and lake is marked on the map (names hidden) and you pick the right one. Off: only the map, place it from memory.",
-               lt:"Įjungta: visos upės ir ežerai pažymėti žemėlapyje (be pavadinimų) ir renkiesi teisingą. Išjungta: tik žemėlapis, žymi iš atminties."},
+  showLocHint:{en:"On: every place in the quiz is marked on the map (names hidden) and you pick the right one. Off: only the map, place it from memory.",
+               lt:"Įjungta: visos testo vietos pažymėtos žemėlapyje (be pavadinimų) ir renkiesi teisingą. Išjungta: tik žemėlapis, žymi iš atminties."},
   studyB:{en:"Study the map first", lt:"Pirma mokykis žemėlapio"},
-  studyS:{en:"See every river and lake labelled before you test yourself", lt:"Peržiūrėk visas upes ir ežerus su pavadinimais"},
-  riversB:{en:"Quiz: Rivers", lt:"Testas: Upės"},
-  riversS:{en:"24 rivers", lt:"24 upės"},
-  lakesB:{en:"Quiz: Lakes", lt:"Testas: Ežerai"},
-  lakesS:{en:"10 lakes", lt:"10 ežerų"},
+  studyS:{en:"See every place labelled before you test yourself", lt:"Peržiūrėk visas vietas su pavadinimais"},
+  seasB:{en:"Quiz: Seas", lt:"Testas: Jūros"},
+  seasS:{en:"11 seas", lt:"11 jūrų"},
+  straitsB:{en:"Quiz: Gulfs, straits", lt:"Testas: Įlankos, sąsiauriai"},
+  straitsS:{en:"9 gulfs and straits", lt:"9 įlankos ir sąsiauriai"},
+  landsB:{en:"Quiz: Islands, peninsulas", lt:"Testas: Salos, pusiasaliai"},
+  landsS:{en:"19 islands and peninsulas", lt:"19 salų ir pusiasalių"},
   allB:{en:"Quiz: Everything", lt:"Testas: Viskas"},
-  allS:{en:"All 34, rivers and lakes mixed and shuffled", lt:"Visi 34, upės ir ežerai sumaišyti"},
-  listRivers:{en:"Rivers", lt:"Upės"},
-  listLakes:{en:"Lakes", lt:"Ežerai"},
+  allS:{en:"All 39, mixed and shuffled", lt:"Visi 39, sumaišyti"},
+  listSeas:{en:"Seas", lt:"Jūros"},
+  listStraits:{en:"Gulfs, straits", lt:"Įlankos, sąsiauriai"},
+  listLands:{en:"Islands, peninsulas", lt:"Salos, pusiasaliai"},
   zoomBaltic:{en:"Baltic", lt:"Baltija"},
+  zoomMed:{en:"Mediterranean", lt:"Viduržemis"},
   zoomReset:{en:"Reset view", lt:"Atstatyti vaizdą"},
   panHint:{en:"drag to move · pinch or scroll to zoom", lt:"tempk slinkti · suspausk arba sukk priartinti"},
   banner:{en:"Map image couldn't load. Use the grid lines as a guide.",
           lt:"Nepavyko įkelti žemėlapio. Naudokis tinklelio linijomis."},
-  chipRiver:{en:"River", lt:"Upė"},
-  chipLake:{en:"Lake", lt:"Ežeras"},
-  whereIs:{en:"Where is the ", lt:"Kur yra "},
+  chipSea:{en:"Sea", lt:"Jūra"},
+  chipStrait:{en:"Gulf, strait", lt:"Įlanka, sąsiauris"},
+  chipLand:{en:"Island, peninsula", lt:"Sala, pusiasalis"},
+  whereIs:{en:"Where is ", lt:"Kur yra "},
   question:{en:"Question", lt:"Klausimas"},
   score:{en:"Score", lt:"Taškai"},
-  promptShown:{en:"Click the correct marked river or lake on the map.", lt:"Spustelėk teisingą pažymėtą upę ar ežerą žemėlapyje."},
+  promptShown:{en:"Click the correct marked place on the map.", lt:"Spustelėk teisingą pažymėtą vietą žemėlapyje."},
   promptBlank:{en:"Click the map to place your answer from memory.", lt:"Spustelėk žemėlapį ir pažymėk vietą iš atminties."},
   skip:{en:"Skip / show answer", lt:"Praleisti / rodyti atsakymą"},
   next:{en:"Next", lt:"Toliau"},
@@ -363,9 +378,10 @@ const T = {
   subLook:{en:"Take a good look at where it sits.", lt:"Gerai įsižiūrėk, kur jis yra."},
   isThe:{en:". This is the ", lt:". Tai yra "},
   studyTitle:{en:"Study mode", lt:"Mokymosi režimas"},
-  studyDesc:{en:"Memorise every river and lake, then test yourself.", lt:"Įsimink visas upes ir ežerus, tada pasitikrink."},
-  tgRivers:{en:"Rivers", lt:"Upės"},
-  tgLakes:{en:"Lakes", lt:"Ežerai"},
+  studyDesc:{en:"Memorise every place, then test yourself.", lt:"Įsimink visas vietas, tada pasitikrink."},
+  tgSeas:{en:"Seas", lt:"Jūros"},
+  tgStraits:{en:"Gulfs, straits", lt:"Įlankos, sąsiauriai"},
+  tgLands:{en:"Islands, peninsulas", lt:"Salos, pusiasaliai"},
   readyAll:{en:"I'm ready, quiz everything", lt:"Pasiruošęs, testuoti viską"},
   toMenu:{en:"Menu", lt:"Meniu"},
   endTitle:{en:"Quiz complete!", lt:"Testas baigtas!"},
@@ -379,13 +395,16 @@ const T = {
   missed:{en:"Practise the ones I missed", lt:"Kartoti tai, ką suklydau"},
   nothingMissed:{en:"Nothing missed.", lt:"Nieko nesuklydai."},
   backMenu:{en:"Back to menu", lt:"Atgal į meniu"},
-  foot:{en:"Map: Natural Earth (public domain), Lambert azimuthal equal-area projection. Rivers and lakes: Natural Earth 10m.",
-        lt:"Žemėlapis: Natural Earth (viešoji nuosavybė), Lamberto azimutinė lygiaplotė projekcija. Upės ir ežerai: Natural Earth 10m."},
+  foot:{en:"Map: Natural Earth (public domain), Lambert azimuthal equal-area projection. Seas, coasts, islands and peninsulas: Natural Earth 10m.",
+        lt:"Žemėlapis: Natural Earth (viešoji nuosavybė), Lamberto azimutinė lygiaplotė projekcija. Jūros, krantai, salos ir pusiasaliai: Natural Earth 10m."},
 };
 let lang="lt";
 try{ const s=localStorage.getItem("ev_lang"); if(s==="en"||s==="lt") lang=s; }catch(e){}
 const tr = k => (T[k] ? T[k][lang] : k);
-const fname = f => (lang==="lt" ? f.nameLt : f.name);
+const fname = f => (lang==="lt" ? f.promptLt : f.name);
+const THE=/Sea|Gulf|Bay|Strait|Channel|Peninsula|Islands|Bosporus|Dardanelles|Kattegat|Skagerrak/;
+const fprompt = f => (lang==="lt" ? f.promptLt : (THE.test(f.name) ? "the " : "")+f.name);
+const flabel = f => (lang==="lt" ? (f.kind==="strait" ? f.nameLt : f.promptLt) : f.name);
 
 // ---- Distances, in map pixels.
 function segDist(p,a,b){
@@ -403,12 +422,17 @@ function inRing(p,ring){
   }
   return inside;
 }
+function inPoly(p,poly){
+  if(!inRing(p,poly[0])) return false;
+  for(let i=1;i<poly.length;i++) if(inRing(p,poly[i])) return false;
+  return true;
+}
 function featureDist(p,feature){
+  for(const poly of feature.pxPolys) if(inPoly(p,poly)) return {dist:0,foot:[p[0],p[1]]};
   let best={dist:Infinity,foot:null};
   for(const s of feature.px){
-    if(feature.closed && inRing(p,s)) return {dist:0,foot:[p[0],p[1]]};
-    const n=s.length, segs=feature.closed?n:n-1;
-    for(let i=0;i<segs;i++){
+    const n=s.length;
+    for(let i=0;i<n;i++){
       const r=segDist(p,s[i],s[(i+1)%n]);
       if(r.dist<best.dist) best=r;
     }
@@ -419,7 +443,8 @@ function nearestFeature(p,pool){
   let best={feature:null,dist:Infinity,foot:null};
   for(const f of pool){
     const d=featureDist(p,f);
-    if(d.dist<best.dist) best={feature:f,dist:d.dist,foot:d.foot};
+    const tie=d.dist===best.dist && best.feature && f.size<best.feature.size;
+    if(d.dist<best.dist || tie) best={feature:f,dist:d.dist,foot:d.foot};
   }
   return best;
 }
@@ -444,7 +469,7 @@ function pathOf(points,closed){
   const g=document.getElementById("gridLayer");
   const line=(pts,main)=>g.appendChild(el("path",{d:pathOf(pts,false),fill:"none",stroke:"#1b2a3a",
     "stroke-opacity":main?0.42:0.2,"stroke-width":main?1.3:1,"vector-effect":"non-scaling-stroke"}));
-  for(let lat=30;lat<=70;lat+=10){
+  for(let lat=30;lat<=80;lat+=10){
     const pts=[];for(let lon=-40;lon<=80;lon+=1) pts.push(project(lat,lon));
     line(pts,lat===50);
   }
@@ -485,7 +510,8 @@ function viewLatLon(lat,lon,wKm){
 document.getElementById("zoomIn").onclick =()=>centerZoom(0.62);
 document.getElementById("zoomOut").onclick=()=>centerZoom(1.6);
 document.getElementById("zoomReset").onclick=()=>{vb.x=0;vb.y=0;vb.w=W;applyVB();};
-document.getElementById("zoomBaltic").onclick=()=>viewLatLon(56.5,24,1500);
+document.getElementById("zoomBaltic").onclick=()=>viewLatLon(59,22,1700);
+document.getElementById("zoomMed").onclick=()=>viewLatLon(39.5,16,2300);
 svg.addEventListener("wheel",e=>{e.preventDefault();zoomAt(e.clientX,e.clientY,e.deltaY<0?0.82:1.22);},{passive:false});
 
 const pointers=new Map();
@@ -555,19 +581,20 @@ const drawLayer=document.getElementById("drawLayer");
 function uPerPx(){return vb.w/Math.max(1,svg.getBoundingClientRect().width);}
 function drawShape(feature,color,wMain,wHalo,opacity){
   const g=el("g",opacity!=null?{opacity}:{});
-  for(const s of feature.px){
-    const d=pathOf(s,feature.closed);
-    if(feature.closed){
-      g.appendChild(el("path",{d,fill:color,"fill-opacity":0.45,stroke:"#0d1b2a","stroke-width":wHalo,
-        "stroke-linejoin":"round","vector-effect":"non-scaling-stroke"}));
-      g.appendChild(el("path",{d,fill:"none",stroke:color,"stroke-width":wMain,
-        "stroke-linejoin":"round","vector-effect":"non-scaling-stroke"}));
-    } else {
-      g.appendChild(el("path",{d,fill:"none",stroke:"#0d1b2a","stroke-width":wHalo,
-        "stroke-linejoin":"round","stroke-linecap":"round","vector-effect":"non-scaling-stroke"}));
-      g.appendChild(el("path",{d,fill:"none",stroke:color,"stroke-width":wMain,
-        "stroke-linejoin":"round","stroke-linecap":"round","vector-effect":"non-scaling-stroke"}));
-    }
+  const fillOp=feature.kind==="sea"?0.32:0.45;
+  for(const poly of feature.pxPolys){
+    const d=poly.map(r=>pathOf(r,true)).join(" ");
+    g.appendChild(el("path",{d,fill:color,"fill-opacity":fillOp,"fill-rule":"evenodd",stroke:"#0d1b2a",
+      "stroke-width":wHalo*0.7,"stroke-linejoin":"round","vector-effect":"non-scaling-stroke"}));
+    g.appendChild(el("path",{d,fill:"none",stroke:color,"stroke-width":wMain*0.7,
+      "stroke-linejoin":"round","vector-effect":"non-scaling-stroke"}));
+  }
+  if(feature.small){
+    const u=uPerPx(),r=Math.max(13*u,Math.hypot(feature.bbox.mxX-feature.bbox.mnX,feature.bbox.mxY-feature.bbox.mnY)/2+6*u);
+    g.appendChild(el("circle",{cx:feature.center[0],cy:feature.center[1],r,fill:"none",stroke:"#0d1b2a",
+      "stroke-width":wHalo*0.6,"vector-effect":"non-scaling-stroke"}));
+    g.appendChild(el("circle",{cx:feature.center[0],cy:feature.center[1],r,fill:"none",stroke:color,
+      "stroke-width":wMain*0.6,"vector-effect":"non-scaling-stroke"}));
   }
   drawLayer.appendChild(g);
 }
@@ -575,11 +602,12 @@ function drawLabel(feature,color){
   const u=uPerPx(),p=feature.label;
   let X=p[0]+feature.nudge[0]*u,Y=p[1]-9*u+feature.nudge[1]*u;
   const fs=13*u;
+  if(vb.w<W && (X<vb.x||X>vb.x+vb.w||Y<vb.y||Y>vb.y+vb.h)) return;
   X=Math.min(vb.x+vb.w-2*u,Math.max(vb.x+2*u,X));
   Y=Math.min(vb.y+vb.h-2*u,Math.max(vb.y+fs,Y));
   const t=el("text",{x:X,y:Y,"font-size":fs,"font-weight":"800","text-anchor":"middle",
     "paint-order":"stroke",stroke:"#0d1b2a","stroke-width":fs*0.32,"stroke-linejoin":"round",fill:color});
-  t.textContent=fname(feature);
+  t.textContent=flabel(feature);
   drawLayer.appendChild(t);
 }
 function drawMarker(p,color){
@@ -599,7 +627,7 @@ let mode="quiz";
 let showLocations=true;
 try{ const s=localStorage.getItem("ev_showloc"); if(s==="0") showLocations=false; }catch(e){}
 let queue=[],pool=[],qi=0,score=0,results=[],answered=false,lastGuess=null;
-let studyShow={rivers:true,lakes:true};
+let studyShow={seas:true,straits:true,lands:true};
 
 function render(){
   while(drawLayer.firstChild) drawLayer.removeChild(drawLayer.firstChild);
@@ -658,7 +686,7 @@ function renderHUD(){
   const it=queue[qi];
   document.getElementById("hud").innerHTML=
     `<span class="chip ${it.type}">${tr(CHIP[it.type])}</span>`+
-    `<span class="prompt">${tr("whereIs")}<b>${fname(it.feature)}</b>?</span>`+
+    `<span class="prompt">${tr("whereIs")}<b>${fprompt(it.feature)}</b>?</span>`+
     `<span class="spacer"></span>`+
     `<span class="stat">${tr("question")} <b>${qi+1}</b> / ${queue.length}</span>`+
     `<span class="stat" id="scoreStat">${tr("score")} <b>${score}</b></span>`;
@@ -784,7 +812,7 @@ function startStudy(){
   applyVB();
 }
 function renderStudyUI(){
-  const tgs=[["rivers","river","tgRivers"],["lakes","lake","tgLakes"]];
+  const tgs=[["seas","sea","tgSeas"],["straits","strait","tgStraits"],["lands","land","tgLands"]];
   document.getElementById("hud").innerHTML=
     `<span class="prompt">${tr("studyTitle")}</span>`+
     `<span class="stat">${tr("studyDesc")}</span>`+
@@ -805,9 +833,10 @@ function renderStudyUI(){
 function menuAction(act){
   if(act==="study"){startStudy();return;}
   const mk=(arr,type)=>arr.map(f=>({type,feature:f}));
-  if(act==="rivers") startQuiz(mk(RIVERS,"river"));
-  if(act==="lakes")  startQuiz(mk(LAKES,"lake"));
-  if(act==="all")    startQuiz([...mk(RIVERS,"river"),...mk(LAKES,"lake")]);
+  if(act==="seas")    startQuiz(mk(SEAS,"sea"));
+  if(act==="straits") startQuiz(mk(STRAITS,"strait"));
+  if(act==="lands")   startQuiz(mk(LANDS,"land"));
+  if(act==="all")     startQuiz([...mk(SEAS,"sea"),...mk(STRAITS,"strait"),...mk(LANDS,"land")]);
 }
 document.querySelectorAll("[data-act]").forEach(b=>{
   if(b.closest("#menu")) b.onclick=()=>menuAction(b.dataset.act);
@@ -838,16 +867,18 @@ function applyStatic(){
   document.getElementById("showLocHint").textContent=tr("showLocHint");
   document.getElementById("t_studyB").textContent=tr("studyB");
   document.getElementById("t_studyS").textContent=tr("studyS");
-  document.getElementById("t_riversB").textContent=tr("riversB");
-  document.getElementById("t_riversS").textContent=tr("riversS");
-  document.getElementById("t_lakesB").textContent=tr("lakesB");
-  document.getElementById("t_lakesS").textContent=tr("lakesS");
+  for(const k of ["seas","straits","lands"]){
+    document.getElementById("t_"+k+"B").textContent=tr(k+"B");
+    document.getElementById("t_"+k+"S").textContent=tr(k+"S");
+  }
   document.getElementById("t_allB").textContent=tr("allB");
   document.getElementById("t_allS").textContent=tr("allS");
   document.getElementById("objList").innerHTML=
-    `<b>${tr("listRivers")}:</b> ${RIVERS.map(fname).join(", ")}.<br>`+
-    `<b>${tr("listLakes")}:</b> ${LAKES.map(fname).join(", ")}.`;
+    `<b>${tr("listSeas")}:</b> ${SEAS.map(fname).join(", ")}.<br>`+
+    `<b>${tr("listStraits")}:</b> ${STRAITS.map(fname).join(", ")}.<br>`+
+    `<b>${tr("listLands")}:</b> ${LANDS.map(fname).join(", ")}.`;
   document.getElementById("zoomBaltic").textContent=tr("zoomBaltic");
+  document.getElementById("zoomMed").textContent=tr("zoomMed");
   document.getElementById("zoomReset").textContent=tr("zoomReset");
   document.getElementById("panHint").textContent=tr("panHint");
   document.getElementById("banner").textContent=tr("banner");
@@ -870,12 +901,12 @@ document.querySelectorAll(".lang-btn").forEach(b=>b.onclick=()=>setLang(b.datase
 window.addEventListener("resize",render);
 applyStatic();
 
-// #mokytis, #upes, #ezerai or #viskas (or #study, #rivers, #lakes, #all)
+// #mokytis, #juros, #ilankos, #salos or #viskas (or #study, #seas, #straits, #lands, #all)
 // opens that screen straight away, for links shared with classmates.
 (function deepLink(){
   const h=(location.hash||"").slice(1).toLowerCase();
-  const act={mokytis:"study",study:"study",upes:"rivers",rivers:"rivers",
-             ezerai:"lakes",lakes:"lakes",viskas:"all",all:"all"}[h];
+  const act={mokytis:"study",study:"study",juros:"seas",seas:"seas",ilankos:"straits",sasiauriai:"straits",
+             straits:"straits",salos:"lands",pusiasaliai:"lands",lands:"lands",viskas:"all",all:"all"}[h];
   if(act) menuAction(act);
 })();
 </script>

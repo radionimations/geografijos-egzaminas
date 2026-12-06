@@ -18,9 +18,9 @@ from PIL import Image
 Image.MAX_IMAGE_PIXELS = None
 
 LAT0, LON0 = 52.0, 22.0
-# The picture, in km from the centre: Portugal to the Pechora and lake Van,
-# Crete to the North Cape.
-XMIN, XMAX, YMIN, YMAX = -2750.0, 2300.0, -1950.0, 2250.0
+# The picture, in km from the centre: Portugal to the Black Sea's east coast,
+# Crete to the Barents Sea, with Iceland in the top left corner.
+XMIN, XMAX, YMIN, YMAX = -2750.0, 1950.0, -1980.0, 2650.0
 WIDTH = 2600            # output pixels
 R = 6371.0              # km, so map units are kilometres at the centre
 PIX_DEG = 0.0222222222222222   # the raster's pixel size, from its .tfw

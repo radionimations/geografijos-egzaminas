@@ -1,200 +1,204 @@
-"""Pull the exam's rivers and lakes out of Natural Earth and write them as JS.
+"""Pull the exam's seas, gulfs, straits, islands and peninsulas out of Natural Earth.
 
-  python -I make_features.py <natural earth dir> <out.js>
+  python make_features.py <natural earth dir> <out.js>
 
-The rivers come from ne_10m_rivers_lake_centerlines (every record whose name
-matches, inside a box that keeps the Scottish Don and the Siberian Oka out),
-the lakes from ne_10m_lakes. Shapes are Douglas-Peucker simplified so the
-page stays small.
+Seas, gulfs and straits come from ne_10m_geography_marine_polys. Islands and
+peninsulas are real coastline from ne_10m_land and ne_10m_minor_islands, cut
+by the outlines in ne_10m_geography_regions_polys, or by a box for the islands.
+The Apennine peninsula has no outline in Natural Earth, so it is Italy south of
+a line from Genoa to Rimini, and the Strait of Gibraltar is drawn by hand
+because the data only has slivers of it. Everything is clipped to the map frame in
+make_map.py and simplified so the page stays small.
 """
 
 import json
-import math
 import sys
 from pathlib import Path
 
 import shapefile
+from shapely.geometry import Polygon, MultiPolygon, box, shape as to_shape
+from shapely.ops import polylabel, transform, unary_union
 
-# name, Lithuanian name (as on the exam list), matching names, lon/lat box
-RIVERS = [
-    ("Glomma", "Gloma", ["Glomma", "Glåma", "Glama"], (7, 58, 13, 63.5)),
-    ("Pechora", "Pečiora", ["Pechora"], (48, 59, 70, 70)),
-    ("Northern Dvina", "Šiaurės Dvina", ["Severnaya Dvina", "Northern Dvina"], (38, 58, 50, 66)),
-    ("Volga", "Volga", ["Volga"], (30, 44, 60, 60)),
-    ("Oka", "Oka", ["Oka"], (33, 50, 45, 58)),
-    ("Daugava", "Dauguva", ["Daugava", "Western Dvina", "Zapadnaya Dvina", "Dvina"], (20, 54, 35, 58)),
-    ("Nemunas", "Nemunas", ["Neman", "Nemunas", "Nioman", "Niemen"], (19, 52, 28, 57)),
-    ("Don", "Donas", ["Don"], (35, 45, 45, 56)),
-    ("Dnieper", "Dnepras", ["Dnipro", "Dnieper", "Dnepr"], (25, 45, 38, 58)),
-    ("Dniester", "Dnestras", ["Dniester", "Dnister", "Nistru"], (22, 45, 32, 50)),
-    ("Danube", "Dunojus", ["Danube", "Donau", "Dunav", "Duna", "Dunărea", "Dunarea", "Dunaj"], (7, 42, 31, 50)),
-    ("Tisza", "Tisa", ["Tisza", "Tisa"], (18, 44, 26, 49)),
-    ("Vistula", "Vysla", ["Vistula", "Wisła", "Wisla"], (17, 48, 23, 55)),
-    ("Oder", "Oderis (Odra)", ["Oder", "Odra"], (13, 48, 20, 55)),
-    ("Elbe", "Elbė", ["Elbe", "Labe"], (7, 48, 17, 55)),
-    ("Rhine", "Reinas", ["Rhine", "Rhein", "Rijn", "Rhin"], (3, 45, 12, 53)),
-    ("Thames", "Temzė", ["Thames"], (-3, 50, 2, 53)),
-    ("Seine", "Sena", ["Seine"], (-1, 46, 6, 51)),
-    ("Loire", "Luara", ["Loire"], (-3, 43, 6, 49)),
-    ("Garonne", "Garona", ["Garonne"], (-2, 41, 4, 46)),
-    ("Rhône", "Rona", ["Rhône", "Rhone"], (3, 42, 10, 48)),
-    ("Po", "Po", ["Po"], (6, 43, 13, 46)),
-    ("Tiber", "Tiberis", ["Tiber", "Tevere"], (10, 40, 14, 44)),
-    ("Douro", "Dueras", ["Douro", "Duero"], (-9, 40, -1, 43)),
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from make_map import XMIN, XMAX, YMIN, YMAX, forward, inverse
+
+# ##### the exam list #####
+
+SEAS = [
+    ("Barents Sea", "Barenco", "Barenco jūra", ["Barents Sea"]),
+    ("White Sea", "Baltoji", "Baltoji jūra", ["White Sea"]),
+    ("Baltic Sea", "Baltijos", "Baltijos jūra", ["Baltic Sea", "Gulf of Riga", "Mecklenburger Bucht", "Øresund", ""]),
+    ("Norwegian Sea", "Norvegų", "Norvegų jūra", ["Norwegian Sea", "Vestfjorden", "Trondheimsfjorden"]),
+    ("North Sea", "Šiaurės", "Šiaurės jūra", ["North Sea", "Waddenzee"]),
+    ("Mediterranean Sea", "Viduržemio", "Viduržemio jūra",
+     ["Mediterranean Sea", "Balearic Sea", "Alboran Sea", "Ligurian Sea", "Golfe du Lion", "Gulf of Sidra", "Gulf of Gabès"]),
+    ("Tyrrhenian Sea", "Tirėnų", "Tirėnų jūra", ["Tyrrhenian Sea"]),
+    ("Adriatic Sea", "Adrijos", "Adrijos jūra", ["Adriatic Sea"]),
+    ("Ionian Sea", "Jonijos", "Jonijos jūra", ["Ionian Sea"]),
+    ("Aegean Sea", "Egėjo", "Egėjo jūra", ["Aegean Sea", "Sea of Crete"]),
+    ("Black Sea", "Juodoji", "Juodoji jūra", ["Black Sea"]),
 ]
 
-LAKES = [
-    ("Onega", "Onega", ["Lake Onega", "Onega"]),
-    ("Ladoga", "Ladoga", ["Lake Ladoga", "Ladoga"]),
-    ("Peipus", "Peipus", ["Lake Peipus", "Peipus"]),
-    ("Saimaa", "Saima", ["Lake Saimaa", "Saimaa"]),
-    ("Vänern", "Venernas", ["Vänern", "Vanern"]),
-    ("Vättern", "Veternas", ["Vättern", "Vattern"]),
-    ("Lake Geneva", "Ženevos ež.", ["Lake Geneva", "Lac Léman", "Geneva"]),
-    ("Lake Constance", "Bodeno ež.", ["Bodensee", "Lake Constance", "Constance"]),
-    ("Balaton", "Balatonas", ["Lake Balaton", "Balaton"]),
-    ("Lake Van", "Vano ež.", ["Lake Van", "Van Gölü", "Van"]),
+STRAITS = [
+    ("Gulf of Bothnia", "Botnijos įl.", "Botnijos įlanka", ["Gulf of Bothnia"]),
+    ("Gulf of Finland", "Suomių įl.", "Suomių įlanka", ["Gulf of Finland"]),
+    ("Kattegat", "Kategato sąs.", "Kategato sąsiauris", ["Kattegat"]),
+    ("Skagerrak", "Skagerako sąs.", "Skagerako sąsiauris", ["Skagerrak"]),
+    ("English Channel", "La Manšo sąs.", "La Manšo sąsiauris", ["English Channel"]),
+    ("Bay of Biscay", "Biskajos įl.", "Biskajos įlanka", ["Bay of Biscay"]),
+    ("Strait of Gibraltar", "Gibraltaro sąs.", "Gibraltaro sąsiauris", []),
+    ("Dardanelles", "Dardanelų sąs.", "Dardanelų sąsiauris", ["Dardanelles"]),
+    ("Bosporus", "Bosforo sąs.", "Bosforo sąsiauris", ["Bosporus"]),
 ]
 
-
-def simplify(points, tol):
-    """Douglas-Peucker on (lon, lat) points."""
-    if len(points) < 3:
-        return list(points)
-    ax, ay = points[0]
-    bx, by = points[-1]
-    dx, dy = bx - ax, by - ay
-    length = math.hypot(dx, dy)
-    best, best_i = -1.0, 0
-    for i in range(1, len(points) - 1):
-        px, py = points[i]
-        if length == 0:
-            d = math.hypot(px - ax, py - ay)
-        else:
-            d = abs(dx * (ay - py) - (ax - px) * dy) / length
-        if d > best:
-            best, best_i = d, i
-    if best > tol:
-        left = simplify(points[: best_i + 1], tol)
-        right = simplify(points[best_i:], tol)
-        return left[:-1] + right
-    return [points[0], points[-1]]
-
-
-def inside(box, points):
-    minlon, minlat, maxlon, maxlat = box
-    lon = sum(p[0] for p in points) / len(points)
-    lat = sum(p[1] for p in points) / len(points)
-    return minlon <= lon <= maxlon and minlat <= lat <= maxlat
-
-
-def parts_of(shape):
-    pts = shape.points
-    starts = list(shape.parts) + [len(pts)]
-    return [pts[a:b] for a, b in zip(starts, starts[1:]) if b - a >= 2]
-
-
-# Pieces Natural Earth files elsewhere or not at all, as (lat, lon) lines.
-# The Rhine's Dutch branches and the upper Nemunas (filed as "Nyoman" in the
-# Europe supplement) come from the data; the lower Glomma from Kongsvinger
-# through lake Oyeren to Fredrikstad, and the Elbe estuary below Hamburg, are
-# drawn by hand because the data stops short of the sea.
-EXTRA_RECORDS = {
-    "Rhine": ("ne_10m_rivers_lake_centerlines", ["Waal", "Lek", "Nederrijn"], (3.5, 51.5, 6.5, 52.2)),
-    "Nemunas": ("ne_10m_rivers_europe", ["Nyoman"], (21, 53, 28, 56)),
-}
-EXTRA_LINES = {
-    "Glomma": [[[60.52, 12.03], [60.35, 12.03], [60.19, 11.99], [60.25, 11.68], [60.12, 11.47],
-                [59.95, 11.3], [59.78, 11.15], [59.62, 11.1], [59.42, 11.1], [59.28, 11.11], [59.21, 10.93]]],
-    "Elbe": [[[53.55, 9.82], [53.63, 9.65], [53.79, 9.42], [53.89, 9.13], [53.87, 8.70]]],
+HAND_DRAWN = {
+    "Strait of Gibraltar": [(-6.03, 36.18), (-5.75, 36.05), (-5.60, 36.01), (-5.44, 36.06), (-5.35, 36.11),
+                            (-5.28, 35.90), (-5.37, 35.89), (-5.52, 35.86), (-5.81, 35.79), (-5.93, 35.78)],
 }
 
+APENNINE_CUT = [(7.6, 43.6), (8.7, 44.45), (10.2, 44.55), (11.6, 44.35), (12.5, 44.1), (13.5, 44.2),
+                (19.0, 41.5), (19.0, 36.6), (7.6, 36.6)]
 
-def load(ne, name):
+LANDS = [
+    ("Kola Peninsula", "Kolos", "Kolos pusiasalis", ("region", "KOLA PENINSULA")),
+    ("Scandinavian Peninsula", "Skandinavijos", "Skandinavijos pusiasalis", ("region", "SCANDINAVIA")),
+    ("Iceland", "Islandija", "Islandija", ("box", (-25, 63, -13, 67))),
+    ("Faroe Islands", "Farerai", "Farerai", ("box", (-7.8, 61.3, -6.2, 62.5))),
+    ("Shetland", "Šetlandas", "Šetlandas", ("box", (-2.2, 59.8, -0.6, 61.0))),
+    ("Jutland", "Jutlandijos", "Jutlandijos pusiasalis", ("region", "JUTLAND")),
+    ("Great Britain", "Britanija", "Britanija", ("largest", (-6.5, 49.8, 2.0, 58.8))),
+    ("Ireland", "Airija", "Airija", ("largest", (-10.7, 51.3, -5.3, 55.5))),
+    ("Brittany", "Bretanės", "Bretanės pusiasalis", ("region", "Bretagne")),
+    ("Iberian Peninsula", "Pirėnų", "Pirėnų pusiasalis", ("region", "PENÍNSULA IBÉRICA")),
+    ("Corsica", "Korsika", "Korsika", ("largest", (8.4, 41.3, 9.7, 43.1))),
+    ("Sardinia", "Sardinija", "Sardinija", ("largest", (8.0, 38.8, 9.9, 41.4))),
+    ("Apennine Peninsula", "Apeninų", "Apeninų pusiasalis", ("cut", APENNINE_CUT)),
+    ("Sicily", "Sicilija", "Sicilija", ("largest", (12.3, 36.6, 15.7, 38.4))),
+    ("Malta", "Malta", "Malta", ("box", (14.1, 35.7, 14.7, 36.15))),
+    ("Balkan Peninsula", "Balkanų", "Balkanų pusiasalis", ("region", "BALKAN PEN.")),
+    ("Peloponnese", "Pelonopeso", "Pelonopeso pusiasalis", ("region", "Pelopónnisos")),
+    ("Crete", "Kreta", "Kreta", ("largest", (23.4, 34.8, 26.4, 35.8))),
+    ("Crimea", "Krymo", "Krymo pusiasalis", ("region", "CRIMEA")),
+]
+
+# ##### geometry #####
+
+FRAME = box(XMIN, YMIN, XMAX, YMAX)
+
+
+def to_km(geom):
+    return transform(lambda lon, lat, z=None: tuple(map(float, forward(lat, lon))), geom)
+
+
+def records(ne, name):
     sf = shapefile.Reader(str(ne / name / name))
-    fields = [f[0] for f in sf.fields[1:]]
-    return [(dict(zip(fields, sr.record)), sr.shape) for sr in sf.iterShapeRecords()]
+    fields = [f[0].lower() for f in sf.fields[1:]]
+    for sr in sf.iterShapeRecords():
+        yield dict(zip(fields, sr.record)), to_shape(sr.shape.__geo_interface__).buffer(0)
 
 
-def matching(records, aliases, box, tol):
-    shapes = []
-    for d, shape in records:
-        names = {str(d.get(k) or "") for k in ("name", "name_en", "name_alt")}
-        if not any(a in names for a in aliases):
+def polys(geom):
+    if geom.is_empty:
+        return []
+    if isinstance(geom, Polygon):
+        return [geom]
+    return [g for g in getattr(geom, "geoms", []) if isinstance(g, Polygon)]
+
+
+def finish(name, name_lt, prompt_lt, geom_ll, tol_km, min_area_km2):
+    km = to_km(geom_ll).intersection(FRAME)
+    km = km.simplify(tol_km, preserve_topology=True)
+    parts = [p for p in polys(km) if p.area >= min_area_km2]
+    if not parts:
+        print(f"  !! {name}: nothing left")
+        return None
+    parts.sort(key=lambda p: p.area, reverse=True)
+    label = polylabel(parts[0], tolerance=2)
+
+    def ll(ring):
+        out = []
+        for x, y in ring.coords[:-1]:
+            lat, lon = inverse(x, y)
+            out.append([round(float(lat), 3), round(float(lon), 3)])
+        return out
+
+    shapes = [[ll(p.exterior)] + [ll(h) for h in p.interiors if Polygon(h).area >= min_area_km2] for p in parts]
+    lat, lon = inverse(label.x, label.y)
+    n = sum(len(r) for s in shapes for r in s)
+    area = sum(p.area for p in parts)
+    print(f"  {name:24s} {len(shapes):3d} parts {n:5d} pts  {area:12,.0f} km2")
+    return {"name": name, "nameLt": name_lt, "promptLt": prompt_lt,
+            "label": [round(float(lat), 3), round(float(lon), 3)], "polys": shapes}
+
+
+def marine(ne, items):
+    found = {}
+    for d, g in records(ne, "ne_10m_geography_marine_polys"):
+        nm = d.get("name") or ""
+        if nm == "" and not (9 < g.centroid.x < 12 and 54 < g.centroid.y < 57):
             continue
-        if "Canal" in str(d.get("name") or ""):
-            continue
-        for part in parts_of(shape):
-            if not inside(box, part):
-                continue
-            simp = simplify(part, tol)
-            shapes.append([[round(lat, 3), round(lon, 3)] for lon, lat in simp])
-    return shapes
-
-
-def rivers(ne):
-    files = {n: load(ne, n) for n in ("ne_10m_rivers_lake_centerlines", "ne_10m_rivers_europe")}
+        found.setdefault(nm, []).append(g)
     out = []
-    for name, name_lt, aliases, box in RIVERS:
-        shapes = matching(files["ne_10m_rivers_lake_centerlines"], aliases, box, 0.02)
-        if name in EXTRA_RECORDS:
-            src, more, more_box = EXTRA_RECORDS[name]
-            shapes += matching(files[src], more, more_box, 0.02)
-        shapes += EXTRA_LINES.get(name, [])
-        hits = len(shapes)
-        if not shapes:
-            print(f"  !! {name}: nothing found")
-            continue
-        n = sum(len(s) for s in shapes)
-        lons = [p[1] for s in shapes for p in s]
-        lats = [p[0] for s in shapes for p in s]
-        print(f"  {name:16s} {hits:3d} parts {n:4d} pts  lon {min(lons):6.1f}..{max(lons):6.1f}  lat {min(lats):5.1f}..{max(lats):5.1f}")
-        out.append({"name": name, "nameLt": name_lt, "shapes": shapes})
+    for name, lt, prompt, names in items:
+        geoms = [g for n in names for g in found.get(n, [])]
+        if name in HAND_DRAWN:
+            geoms.append(Polygon(HAND_DRAWN[name]))
+        missing = [n for n in names if n not in found]
+        if missing:
+            print(f"  .. {name}: not in the data: {missing}")
+        f = finish(name, lt, prompt, unary_union(geoms), 3.0, 30.0)
+        if f:
+            out.append(f)
     return out
 
 
-def lakes(ne):
-    sf = shapefile.Reader(str(ne / "ne_10m_lakes" / "ne_10m_lakes"))
-    fields = [f[0] for f in sf.fields[1:]]
-    records = []
-    for sr in sf.iterShapeRecords():
-        d = dict(zip(fields, sr.record))
-        records.append((d, sr.shape))
+def lands(ne):
+    land = [g for _, g in records(ne, "ne_10m_land")] + [g for _, g in records(ne, "ne_10m_minor_islands")]
+    europe = box(-30, 33, 70, 82)
+    land = unary_union([g.intersection(europe) for g in land if g.intersects(europe)])
+    land_parts = polys(land)
+    regions = {}
+    for d, g in records(ne, "ne_10m_geography_regions_polys"):
+        regions.setdefault(d.get("name"), g)
     out = []
-    for name, name_lt, aliases in LAKES:
-        rings = []
-        for d, shape in records:
-            names = {str(d.get(k) or "") for k in ("name", "name_en", "name_alt")}
-            if not any(a in names for a in aliases):
-                continue
-            for part in parts_of(shape):
-                simp = simplify(part, 0.01)
-                if len(simp) >= 4:
-                    rings.append([[round(lat, 3), round(lon, 3)] for lon, lat in simp])
-        if not rings:
-            print(f"  !! {name}: nothing found")
-            continue
-        rings.sort(key=len, reverse=True)
-        n = sum(len(r) for r in rings)
-        lons = [p[1] for r in rings for p in r]
-        lats = [p[0] for r in rings for p in r]
-        print(f"  {name:16s} {len(rings):3d} rings {n:4d} pts  lon {min(lons):6.1f}..{max(lons):6.1f}  lat {min(lats):5.1f}..{max(lats):5.1f}")
-        out.append({"name": name, "nameLt": name_lt, "rings": rings})
+    for name, lt, prompt, (how, arg) in LANDS:
+        min_area = 8.0
+        if how == "region":
+            geom = land.intersection(regions[arg])
+            min_area = 150.0
+        elif how == "box":
+            geom = land.intersection(box(*arg))
+            min_area = 2.0
+        elif how == "largest":
+            inside = [p for p in land_parts if box(*arg).contains(p.representative_point())]
+            geom = max(inside, key=lambda p: p.area)
+        elif how == "cut":
+            cut = Polygon(arg)
+            rome = Polygon([(12.4, 41.8), (12.6, 41.8), (12.6, 42.0), (12.4, 42.0)])
+            mainland = max((p for p in land_parts if p.intersects(rome)), key=lambda p: p.area)
+            geom = mainland.intersection(cut)
+            min_area = 150.0
+        f = finish(name, lt, prompt, geom, 1.5, min_area)
+        if f:
+            out.append(f)
     return out
 
 
 def main():
     ne = Path(sys.argv[1])
     out = Path(sys.argv[2])
-    print("rivers")
-    r = rivers(ne)
-    print("lakes")
-    l = lakes(ne)
+    print("seas")
+    seas = marine(ne, SEAS)
+    print("gulfs and straits")
+    straits = marine(ne, STRAITS)
+    print("islands and peninsulas")
+    land = lands(ne)
     js = "// Generated by tools/make_features.py from Natural Earth 10m (public domain).\n"
-    js += "const RIVERS = " + json.dumps(r, ensure_ascii=False, separators=(",", ":")) + ";\n"
-    js += "const LAKES = " + json.dumps(l, ensure_ascii=False, separators=(",", ":")) + ";\n"
+    js += "const SEAS = " + json.dumps(seas, ensure_ascii=False, separators=(",", ":")) + ";\n"
+    js += "const STRAITS = " + json.dumps(straits, ensure_ascii=False, separators=(",", ":")) + ";\n"
+    js += "const LANDS = " + json.dumps(land, ensure_ascii=False, separators=(",", ":")) + ";\n"
     out.write_text(js, encoding="utf-8")
-    print(f"wrote {out}: {len(r)} rivers, {len(l)} lakes, {out.stat().st_size} bytes")
+    print(f"wrote {out}: {len(seas)} seas, {len(straits)} gulfs/straits, {len(land)} islands/peninsulas, {out.stat().st_size} bytes")
 
 
 if __name__ == "__main__":
