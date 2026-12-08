@@ -290,6 +290,7 @@ function prep(f,kind){
   f.bbox={mnX,mxX,mnY,mxY};
   f.size=(mxX-mnX)*(mxY-mnY);
   f.small=Math.max(mxX-mnX,mxY-mnY)<34;
+  f.cluster=kind==="land" && Math.max(mxX-mnX,mxY-mnY)<80;
   f.center=[(mnX+mxX)/2,(mnY+mxY)/2];
   f.label=project(f.label[0],f.label[1]);
   const tweak=LABEL_TWEAK[f.name]||{};
@@ -439,14 +440,25 @@ function featureDist(p,feature){
   }
   return best;
 }
+function ringRadius(f){
+  const u=uPerPx();
+  return Math.max(13*u,Math.hypot(f.bbox.mxX-f.bbox.mnX,f.bbox.mxY-f.bbox.mnY)/2+6*u);
+}
 function nearestFeature(p,pool){
-  let best={feature:null,dist:Infinity,foot:null};
+  const grab=8*uPerPx();
+  let best={feature:null,dist:Infinity,foot:null},hit=null;
   for(const f of pool){
     const d=featureDist(p,f);
-    const tie=d.dist===best.dist && best.feature && f.size<best.feature.size;
-    if(d.dist<best.dist || tie) best={feature:f,dist:d.dist,foot:d.foot};
+    let reach=d.dist;
+    if(f.small) reach=Math.min(reach,Math.max(0,Math.hypot(p[0]-f.center[0],p[1]-f.center[1])-ringRadius(f)));
+    if(f.cluster){
+      const bx=Math.max(f.bbox.mnX-p[0],0,p[0]-f.bbox.mxX),by=Math.max(f.bbox.mnY-p[1],0,p[1]-f.bbox.mxY);
+      reach=Math.min(reach,Math.hypot(bx,by));
+    }
+    if((reach===0 || ((f.small||f.cluster) && reach<=grab)) && (!hit || f.size<hit.feature.size)) hit={feature:f,dist:d.dist,foot:d.foot};
+    if(d.dist<best.dist) best={feature:f,dist:d.dist,foot:d.foot};
   }
-  return best;
+  return hit||best;
 }
 
 // ---- The picture and the graticule.
@@ -590,7 +602,7 @@ function drawShape(feature,color,wMain,wHalo,opacity){
       "stroke-linejoin":"round","vector-effect":"non-scaling-stroke"}));
   }
   if(feature.small){
-    const u=uPerPx(),r=Math.max(13*u,Math.hypot(feature.bbox.mxX-feature.bbox.mnX,feature.bbox.mxY-feature.bbox.mnY)/2+6*u);
+    const r=ringRadius(feature);
     g.appendChild(el("circle",{cx:feature.center[0],cy:feature.center[1],r,fill:"none",stroke:"#0d1b2a",
       "stroke-width":wHalo*0.6,"vector-effect":"non-scaling-stroke"}));
     g.appendChild(el("circle",{cx:feature.center[0],cy:feature.center[1],r,fill:"none",stroke:color,
