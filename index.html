@@ -3,9 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="dark">
 <title>Europos išorės vandenys</title>
 <style>
+  @media (prefers-color-scheme:dark){:root{color-scheme:dark;}}
   :root{
+    color-scheme:dark;
     --bg:#16181d;
     --panel:#1d2026;
     --panel2:#262931;
@@ -610,16 +613,57 @@ function drawShape(feature,color,wMain,wHalo,opacity){
   }
   drawLayer.appendChild(g);
 }
-function drawLabel(feature,color){
-  const u=uPerPx(),p=feature.label;
-  let X=p[0]+feature.nudge[0]*u,Y=p[1]-9*u+feature.nudge[1]*u;
-  const fs=13*u;
+function drawLabel(feature,color,placed){
+  const u=uPerPx(),p=feature.label,sw=svg.getBoundingClientRect().width;
+  const nk=Math.max(0.35,Math.min(1,sw/800*(W/vb.w)));
+  let X=p[0]+feature.nudge[0]*u*nk,Y=p[1]-9*u+feature.nudge[1]*u*nk;
+  let fs=(sw<560?9.5:13)*u;
   if(vb.w<W && (X<vb.x||X>vb.x+vb.w||Y<vb.y||Y>vb.y+vb.h)) return;
   X=Math.min(vb.x+vb.w-2*u,Math.max(vb.x+2*u,X));
   Y=Math.min(vb.y+vb.h-2*u,Math.max(vb.y+fs,Y));
-  const t=el("text",{x:X,y:Y,"font-size":fs,"font-weight":"800","text-anchor":"middle",
-    "paint-order":"stroke",stroke:"#0d1b2a","stroke-width":fs*0.32,"stroke-linejoin":"round",fill:color});
-  t.textContent=flabel(feature);
+  const text=flabel(feature);
+  let lines=[text],ang=0;
+  if(placed){
+    const sp=text.indexOf(" ");
+    const two=sp>0?[text.slice(0,sp),text.slice(sp+1)]:null;
+    const boxOf=(ls,x,y,a,f)=>{
+      const hw=Math.max(...ls.map(l=>l.length))*f*0.3+2*u,top=y-f,bot=y+f*0.25+(ls.length-1)*f*1.05;
+      if(!a) return [x-hw,top,x+hw,bot];
+      const r=a*DEG,c=Math.abs(Math.cos(r)),sn=Math.abs(Math.sin(r)),hh=(bot-top)/2,cy=(top+bot)/2;
+      return [x-hw*c-hh*sn,cy-hw*sn-hh*c,x+hw*c+hh*sn,cy+hw*sn+hh*c];
+    };
+    const overlap=bx=>placed.reduce((s,b)=>s+Math.max(0,Math.min(bx[2],b[2])-Math.max(bx[0],b[0]))*Math.max(0,Math.min(bx[3],b[3])-Math.max(bx[1],b[1])),0);
+    let best=null;
+    for(const sc of [1,0.78]){
+      const f=fs*sc,hw1=text.length*f*0.3,tries=[];
+      for(const k of [0,1.15,-1.15]) tries.push([[text],0,k*f,0]);
+      if(two) for(const k of [0,-1.1,1.1,-2.2]) tries.push([two,0,k*f,0]);
+      for(const a of [-28,28]) tries.push([[text],0,0,a]);
+      for(const k of [2.3,-2.3]) tries.push([[text],0,k*f,0]);
+      for(const dx of [-0.6,0.6]) for(const k of [0,1.15,-1.15]) tries.push([[text],dx*hw1,k*f,0]);
+      if(two) for(const dx of [-0.5,0.5]) for(const k of [0,-1.1,1.1]) tries.push([two,dx*hw1,k*f,0]);
+      for(const a of [-45,45,-70,70]) for(const k of [0,-1.5,1.5]) tries.push([[text],0,k*f,a]);
+      for(const k of [3.45,-3.45]) tries.push([[text],0,k*f,0]);
+      for(const [ls,dx,dy,a] of tries){
+        if((dx||dy) && featureDist([X+dx,Y+dy-f*0.35],feature).dist>12*u) continue;
+        const bx=boxOf(ls,X+dx,Y+dy,a,f),o=overlap(bx);
+        if(!best||o<best.o) best={ls,dx,dy,a,bx,o,f};
+        if(o===0) break;
+      }
+      if(best.o===0) break;
+    }
+    lines=best.ls;X+=best.dx;Y+=best.dy;ang=best.a;fs=best.f;
+    placed.push(best.bx);
+  }
+  const attrs={x:X,y:Y,"font-size":fs,"font-weight":"800","text-anchor":"middle",
+    "paint-order":"stroke",stroke:"#0d1b2a","stroke-width":fs*0.32,"stroke-linejoin":"round",fill:color};
+  if(ang){
+    const cy=Y-fs*0.375+(lines.length-1)*fs*0.525;
+    attrs.transform=`rotate(${ang} ${X} ${cy})`;
+  }
+  const t=el("text",attrs);
+  if(lines.length===1) t.textContent=lines[0];
+  else lines.forEach((l,i)=>{const s=el("tspan",{x:X,dy:i?fs*1.05:0});s.textContent=l;t.appendChild(s);});
   drawLayer.appendChild(t);
 }
 function drawMarker(p,color){
@@ -655,7 +699,9 @@ function render(){
   while(drawLayer.firstChild) drawLayer.removeChild(drawLayer.firstChild);
   if(mode==="study"){
     for(const [key,arr] of STUDY_CATS) if(studyShow[key]) arr.forEach(f=>drawShape(f,KIND_COLOR[f.kind].main,3,7,1));
-    for(const [key,arr] of STUDY_CATS) if(studyShow[key]) arr.forEach(f=>drawLabel(f,KIND_COLOR[f.kind].label));
+    const shown=[],placed=[];
+    for(const [key,arr] of STUDY_CATS) if(studyShow[key]) shown.push(...arr);
+    shown.sort((a,b)=>a.size-b.size).forEach(f=>drawLabel(f,KIND_COLOR[f.kind].label,placed));
     return;
   }
   if(showLocations){
