@@ -97,7 +97,7 @@
   .map-controls{display:flex;gap:6px;align-items:center;margin-bottom:8px;flex-wrap:wrap;}
   .map-controls .hint{color:var(--muted);font-size:.78rem;margin-left:auto;}
   .map-shell{
-    position:relative;width:100%;overflow:hidden;
+    position:relative;width:100%;overflow:hidden;margin:0 auto;
     border:1px solid var(--line2);background:#a9c4d6;
   }
   svg#map{display:block;width:100%;height:auto;cursor:grab;touch-action:none;}
@@ -163,7 +163,7 @@
     .prompt{font-size:1.05rem;width:100%;}
     .hud{gap:8px;}
     .hud .spacer{display:none;}
-    .feedback{flex-direction:column;align-items:stretch;}
+    .feedback{flex-direction:column;align-items:stretch;min-height:104px;}
     .feedback .spacer{display:none;}
     .feedback .btn{width:100%;}
     .map-controls .hint{width:100%;margin-left:0;text-align:center;}
@@ -633,7 +633,17 @@ function drawMissLine(from,to){
 }
 
 const screens={menu:document.getElementById("menu"),game:document.getElementById("game"),end:document.getElementById("end")};
-function show(name){for(const k in screens)screens[k].classList.toggle("hidden",k!==name);}
+function show(name){
+  for(const k in screens)screens[k].classList.toggle("hidden",k!==name);
+  if(name==="game") requestAnimationFrame(()=>{fitMap();screens.game.scrollIntoView({block:"start"});render();});
+}
+function fitMap(){
+  const g=screens.game,shell=document.querySelector(".map-shell");
+  if(g.classList.contains("hidden")) return;
+  shell.style.maxWidth="";
+  const rest=g.offsetHeight-shell.offsetHeight;
+  shell.style.maxWidth=Math.max(280,(innerHeight-rest-8)/ASPECT)+"px";
+}
 
 let mode="quiz";
 let showLocations=true;
@@ -910,7 +920,7 @@ function setLang(l){
 }
 document.querySelectorAll(".lang-btn").forEach(b=>b.onclick=()=>setLang(b.dataset.lang));
 
-window.addEventListener("resize",render);
+window.addEventListener("resize",()=>{fitMap();render();});
 applyStatic();
 
 // #mokytis, #juros, #ilankos, #salos or #viskas (or #study, #seas, #straits, #lands, #all)
