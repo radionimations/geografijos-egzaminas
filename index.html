@@ -105,6 +105,11 @@
   }
   svg#map{display:block;width:100%;height:auto;cursor:grab;touch-action:none;}
   svg#map.grabbing{cursor:grabbing;}
+  .tags{position:absolute;inset:0;pointer-events:none;overflow:hidden;}
+  .tag{
+    position:absolute;transform-origin:50% 50%;white-space:pre;text-align:center;
+    font-weight:800;line-height:1.05;padding:1px 3px;border-radius:3px;background:#0d1b2a;
+  }
   .banner{
     position:absolute;top:8px;left:50%;transform:translateX(-50%);
     background:var(--bad);color:#fff;font-size:.78rem;font-weight:700;
@@ -225,6 +230,7 @@
         <g id="gridLayer"></g>
         <g id="drawLayer"></g>
       </svg>
+      <div class="tags" id="tags"></div>
       <div class="banner hidden" id="banner"></div>
     </div>
     <div class="feedback" id="feedback"></div>
@@ -593,6 +599,8 @@ function clientToMap(cx,cy){
 
 // ---- Drawing.
 const drawLayer=document.getElementById("drawLayer");
+const tagLayer=document.getElementById("tags");
+const TAGS=/SamsungBrowser/.test(navigator.userAgent)||/[?&]tags\b/.test(location.search);
 function uPerPx(){return vb.w/Math.max(1,svg.getBoundingClientRect().width);}
 function drawShape(feature,color,wMain,wHalo,opacity){
   const g=el("g",opacity!=null?{opacity}:{});
@@ -655,6 +663,19 @@ function drawLabel(feature,color,placed){
     lines=best.ls;X+=best.dx;Y+=best.dy;ang=best.a;fs=best.f;
     placed.push(best.bx);
   }
+  if(TAGS){
+    const r=svg.getBoundingClientRect(),k=r.width/vb.w,px=fs*k;
+    const d=document.createElement("div");
+    d.className="tag";
+    d.textContent=lines.join("\n");
+    d.style.fontSize=px+"px";
+    d.style.color=color;
+    d.style.left=(X-vb.x)*k+"px";
+    d.style.top=(Y-vb.y)*k-px*0.92+"px";
+    d.style.transform=`translateX(-50%) rotate(${ang}deg)`;
+    tagLayer.appendChild(d);
+    return;
+  }
   const attrs={x:X,y:Y,"font-size":fs,"font-weight":"800","text-anchor":"middle",
     "paint-order":"stroke",stroke:"#0d1b2a","stroke-width":fs*0.32,"stroke-linejoin":"round",fill:color};
   if(ang){
@@ -697,6 +718,7 @@ let studyShow={seas:true,straits:true,lands:true};
 
 function render(){
   while(drawLayer.firstChild) drawLayer.removeChild(drawLayer.firstChild);
+  tagLayer.textContent="";
   if(mode==="study"){
     for(const [key,arr] of STUDY_CATS) if(studyShow[key]) arr.forEach(f=>drawShape(f,KIND_COLOR[f.kind].main,3,7,1));
     const shown=[],placed=[];
